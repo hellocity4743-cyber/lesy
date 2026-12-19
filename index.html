@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seni Seviyorum</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100svh;
+      overflow: hidden;
+      background: #000;
+      color: #fff;
+      font-family: Arial, sans-serif;
+    }
+
+    main {
+      position: relative;
+      display: grid;
+      min-height: 100vh;
+      min-height: 100svh;
+      place-items: center;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+    }
+
+    .login {
+      position: absolute;
+      top: 65%;
+      padding: 14px 36px;
+      border: 1px solid rgba(255, 255, 255, .65);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .05);
+      color: #fff;
+      text-decoration: none;
+      letter-spacing: 3px;
+      font-size: 13px;
+      text-transform: uppercase;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(20px);
+      transition:
+        opacity 1s ease,
+        transform 1s ease,
+        background .3s ease,
+        box-shadow .3s ease;
+    }
+
+    .login.visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .login:hover,
+    .login:focus-visible {
+      background: #fff;
+      color: #000;
+      box-shadow: 0 0 30px rgba(255, 255, 255, .3);
+      outline: 2px solid #fff;
+      outline-offset: 5px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .login {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <h1 class="sr-only">Seni seviyorum</h1>
+    <canvas id="canvas" aria-hidden="true"></canvas>
+    <a class="login" id="login" href="loagin.htm" inert>
+      Giriş yap
+    </a>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const login = document.getElementById("login");
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    );
+
+    let dots = [];
+    let width;
+    let height;
+    let startTime = null;
+    let frame;
+    let finished = false;
+
+    const duration = 6500;
+
+    function revealButton() {
+      finished = true;
+      login.inert = false;
+      login.classList.add("visible");
+    }
+
+    function createDots() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+      const mask = document.createElement("canvas");
+      mask.width = width;
+      mask.height = height;
+
+      const pen = mask.getContext("2d", {
+        willReadFrequently: true
+      });
+
+      const text = "SENİ SEVİYORUM";
+      let fontSize = Math.min(150, width * .13, height * .2);
+
+      pen.font = `900 ${fontSize}px Arial`;
+
+      const maxWidth = width * .9;
+      if (pen.measureText(text).width > maxWidth) {
+        fontSize *= maxWidth / pen.measureText(text).width;
+      }
+
+      pen.font = `900 ${fontSize}px Arial`;
+      pen.textAlign = "center";
+      pen.textBaseline = "middle";
+      pen.fillStyle = "#fff";
+      pen.fillText(text, width / 2, height * .44);
+
+      const pixels = pen.getImageData(
+        0, 0, width, height
+      ).data;
+
+      const spacing = Math.max(3, Math.round(fontSize / 18));
+      dots = [];
+
+      // Soldan sağa, her sütunda yukarıdan aşağıya ilerler.
+      for (let x = 0; x < width; x += spacing) {
+        for (let y = 0; y < height; y += spacing) {
+          const alpha = pixels[(y * width + x) * 4 + 3];
+
+          if (alpha > 128) {
+            dots.push({
+              x,
+              y,
+              radius: spacing * .23
+            });
+          }
+        }
+      }
+    }
+
+    function draw(progress) {
+      ctx.clearRect(0, 0, width, height);
+
+      const count = Math.floor(dots.length * progress);
+      ctx.fillStyle = "#fff";
+
+      for (let i = 0; i < count; i++) {
+        const dot = dots[i];
+
+        ctx.beginPath();
+        ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // En son eklenen noktalara hafif bir parlama verir.
+      if (progress < 1) {
+        ctx.save();
+        ctx.shadowColor = "#fff";
+        ctx.shadowBlur = 12;
+
+        for (let i = Math.max(0, count - 8); i < count; i++) {
+          const dot = dots[i];
+
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+    }
+
+    function animate(time) {
+      if (startTime === null) startTime = time;
+
+      const progress = reducedMotion.matches
+        ? 1
+        : Math.min((time - startTime) / duration, 1);
+
+      draw(progress);
+
+      if (progress < 1) {
+        frame = requestAnimationFrame(animate);
+      } else {
+        revealButton();
+      }
+    }
+
+    function initialize() {
+      cancelAnimationFrame(frame);
+      createDots();
+
+      if (finished || reducedMotion.matches) {
+        draw(1);
+        revealButton();
+      } else {
+        frame = requestAnimationFrame(animate);
+      }
+    }
+
+    let resizeTimer;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(initialize, 150);
+    });
+
+    initialize();
+  </script>
+</body>
+</html>
