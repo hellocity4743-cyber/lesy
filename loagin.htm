@@ -15,8 +15,8 @@
       margin: 0;
       width: 100%;
       height: 100%;
-      overflow: hidden;
       background: #000;
+      overflow: hidden;
     }
 
     .scene {
@@ -24,29 +24,37 @@
       width: 100%;
       height: 100vh;
       height: 100svh;
+      overflow: hidden;
+      background: #000;
       isolation: isolate;
     }
 
-    video {
+    #video {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
-      z-index: -3;
+      z-index: 0;
+      pointer-events: none;
     }
 
     .shade {
       position: absolute;
       inset: 0;
-      background: rgba(0, 0, 0, .4);
-      z-index: -2;
+      background: rgba(0, 0, 0, .22);
+      z-index: 1;
+      pointer-events: none;
     }
 
-    canvas {
+    #canvas {
+      position: absolute;
+      inset: 0;
       display: block;
       width: 100%;
       height: 100%;
+      z-index: 2;
+      pointer-events: none;
     }
 
     .sr-only {
@@ -77,30 +85,63 @@
     <div class="shade"></div>
 
     <h1 class="sr-only">Bizde Böyle Olalım</h1>
-    <canvas id="text" aria-hidden="true"></canvas>
+    <canvas id="canvas" aria-hidden="true"></canvas>
   </main>
 
   <script>
-    const canvas = document.getElementById("text");
-    const ctx = canvas.getContext("2d");
     const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
 
-    const motion = window.matchMedia(
+    const motionPreference = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     );
 
-    let width;
-    let height;
+    const revealDuration = 6500;
+    const travelDuration = 1400;
+
+    let width = 0;
+    let height = 0;
     let dots = [];
-    let frame;
+    let frameId;
     let startTime = null;
-    let resizeTimer;
     let finished = false;
+    let resizeTimer;
 
-    const revealDuration = 6000;
-    const arrivalDuration = 1200;
+    // Otomatik oynatma için video sessiz tutulur.
+    video.muted = true;
+    video.defaultMuted = true;
 
-    function createDots() {
+    async function playVideo() {
+      // Hareketi azalt tercihinde video durdurulur.
+      if (motionPreference.matches) {
+        video.pause();
+        return;
+      }
+
+      try {
+        await video.play();
+      } catch {
+        // Tarayıcı engellerse ilk dokunuşta tekrar denenir.
+      }
+    }
+
+    video.addEventListener("loadeddata", playVideo);
+    video.addEventListener("canplay", playVideo);
+
+    document.addEventListener("pointerdown", playVideo);
+    document.addEventListener("keydown", playVideo);
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) playVideo();
+    });
+
+    motionPreference.addEventListener("change", () => {
+      playVideo();
+      if (finished) draw(0, true);
+    });
+
+    function buildDots() {
       width = window.innerWidth;
       height = window.innerHeight;
 
@@ -108,7 +149,6 @@
 
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
-
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 
       const mask = document.createElement("canvas");
@@ -119,30 +159,31 @@
         willReadFrequently: true
       });
 
-      const lines = width < 650
+      const mobile = width < 650;
+      const lines = mobile
         ? ["Bizde Böyle", "Olalım"]
         : ["Bizde Böyle Olalım"];
 
-      let size = Math.min(width * .11, height * .12, 130);
+      let fontSize = Math.min(
+        mobile ? width * .15 : width * .1,
+        height * .12,
+        140
+      );
 
-      if (width < 650) {
-        size = Math.min(width * .15, height * .1);
-      }
-
-      pen.font = `bold ${size}px Arial, sans-serif`;
+      pen.font = `bold ${fontSize}px Arial, sans-serif`;
 
       const widest = Math.max(
         ...lines.map(line => pen.measureText(line).width)
       );
 
-      size *= Math.min(1, width * .88 / widest);
+      fontSize *= Math.min(1, width * .88 / widest);
 
-      pen.font = `bold ${size}px Arial, sans-serif`;
+      pen.font = `bold ${fontSize}px Arial, sans-serif`;
       pen.textAlign = "center";
       pen.textBaseline = "middle";
       pen.fillStyle = "#fff";
 
-      const lineHeight = size * 1.4;
+      const lineHeight = fontSize * 1.4;
 
       lines.forEach((line, index) => {
         const y = height / 2 +
@@ -155,19 +196,25 @@
         0, 0, width, height
       ).data;
 
-      const step = Math.max(3, Math.round(size / 17));
+      const spacing = Math.max(
+        3,
+        Math.round(fontSize / 17)
+      );
+
       dots = [];
 
-      for (let y = 0; y < height; y += step) {
-        for (let x = 0; x < width; x += step) {
-          if (pixels[(y * width + x) * 4 + 3] > 150) {
+      for (let y = 0; y < height; y += spacing) {
+        for (let x = 0; x < width; x += spacing) {
+          const alpha = pixels[(y * width + x) * 4 + 3];
+
+          if (alpha > 150) {
             dots.push({
               x,
               y,
-              fromX: Math.random() * width,
-              fromY: Math.random() * height,
-              radius: step * .24,
-              line: lines.length > 1 && y > height / 2 ? 1 : 0
+              startX: Math.random() * width,
+              startY: Math.random() * height,
+              radius: spacing * .25,
+              line: mobile && y > height / 2 ? 1 : 0
             });
           }
         }
@@ -182,35 +229,46 @@
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = "#fff";
 
+      const gentle = motionPreference.matches;
+
       for (let i = 0; i < dots.length; i++) {
         const dot = dots[i];
 
-        const delay = i / Math.max(dots.length, 1) *
-          revealDuration;
+        const delay = (
+          i / Math.max(dots.length - 1, 1)
+        ) * revealDuration;
 
         const age = complete
-          ? arrivalDuration
+          ? travelDuration
           : elapsed - delay;
 
         if (age < 0) continue;
 
-        const progress = Math.min(age / arrivalDuration, 1);
-        const eased = 1 - Math.pow(1 - progress, 3);
+        const progress = Math.min(
+          age / travelDuration,
+          1
+        );
 
-        const gentle = motion.matches;
+        const eased = 1 - Math.pow(1 - progress, 3);
 
         const x = gentle
           ? dot.x
-          : dot.fromX + (dot.x - dot.fromX) * eased;
+          : dot.startX + (dot.x - dot.startX) * eased;
 
         const y = gentle
           ? dot.y
-          : dot.fromY + (dot.y - dot.fromY) * eased;
+          : dot.startY + (dot.y - dot.startY) * eased;
 
         ctx.globalAlpha = Math.min(progress * 4, 1);
 
         ctx.beginPath();
-        ctx.arc(x, y, dot.radius, 0, Math.PI * 2);
+        ctx.arc(
+          x,
+          y,
+          dot.radius,
+          0,
+          Math.PI * 2
+        );
         ctx.fill();
       }
 
@@ -223,8 +281,8 @@
       const elapsed = time - startTime;
       draw(elapsed);
 
-      if (elapsed < revealDuration + arrivalDuration) {
-        frame = requestAnimationFrame(animate);
+      if (elapsed < revealDuration + travelDuration) {
+        frameId = requestAnimationFrame(animate);
       } else {
         finished = true;
         draw(0, true);
@@ -232,28 +290,15 @@
     }
 
     function initialize() {
-      cancelAnimationFrame(frame);
-      createDots();
+      cancelAnimationFrame(frameId);
+      buildDots();
 
       if (finished) {
         draw(0, true);
       } else {
-        frame = requestAnimationFrame(animate);
+        frameId = requestAnimationFrame(animate);
       }
     }
-
-    function applyMotionPreference() {
-      if (motion.matches) {
-        video.pause();
-      } else {
-        video.play().catch(() => {
-          // Otomatik oynatma engellenirse siyah arka plan korunur.
-        });
-      }
-    }
-
-    video.addEventListener("loadeddata", applyMotionPreference);
-    motion.addEventListener("change", applyMotionPreference);
 
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
@@ -261,7 +306,7 @@
     });
 
     initialize();
-    applyMotionPreference();
+    playVideo();
   </script>
 </body>
 </html>
