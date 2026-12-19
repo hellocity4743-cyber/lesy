@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bizde Böyle Olalım</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+
+    .scene {
+      position: relative;
+      width: 100%;
+      height: 100vh;
+      height: 100svh;
+      isolation: isolate;
+    }
+
+    video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: -3;
+    }
+
+    .shade {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, .4);
+      z-index: -2;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="scene">
+    <video
+      id="video"
+      autoplay
+      muted
+      loop
+      playsinline
+      preload="auto"
+      aria-hidden="true"
+    >
+      <source src="./test.mp4" type="video/mp4">
+    </video>
+
+    <div class="shade"></div>
+
+    <h1 class="sr-only">Bizde Böyle Olalım</h1>
+    <canvas id="text" aria-hidden="true"></canvas>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("text");
+    const ctx = canvas.getContext("2d");
+    const video = document.getElementById("video");
+
+    const motion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    );
+
+    let width;
+    let height;
+    let dots = [];
+    let frame;
+    let startTime = null;
+    let resizeTimer;
+    let finished = false;
+
+    const revealDuration = 6000;
+    const arrivalDuration = 1200;
+
+    function createDots() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+      const mask = document.createElement("canvas");
+      mask.width = width;
+      mask.height = height;
+
+      const pen = mask.getContext("2d", {
+        willReadFrequently: true
+      });
+
+      const lines = width < 650
+        ? ["Bizde Böyle", "Olalım"]
+        : ["Bizde Böyle Olalım"];
+
+      let size = Math.min(width * .11, height * .12, 130);
+
+      if (width < 650) {
+        size = Math.min(width * .15, height * .1);
+      }
+
+      pen.font = `bold ${size}px Arial, sans-serif`;
+
+      const widest = Math.max(
+        ...lines.map(line => pen.measureText(line).width)
+      );
+
+      size *= Math.min(1, width * .88 / widest);
+
+      pen.font = `bold ${size}px Arial, sans-serif`;
+      pen.textAlign = "center";
+      pen.textBaseline = "middle";
+      pen.fillStyle = "#fff";
+
+      const lineHeight = size * 1.4;
+
+      lines.forEach((line, index) => {
+        const y = height / 2 +
+          (index - (lines.length - 1) / 2) * lineHeight;
+
+        pen.fillText(line, width / 2, y);
+      });
+
+      const pixels = pen.getImageData(
+        0, 0, width, height
+      ).data;
+
+      const step = Math.max(3, Math.round(size / 17));
+      dots = [];
+
+      for (let y = 0; y < height; y += step) {
+        for (let x = 0; x < width; x += step) {
+          if (pixels[(y * width + x) * 4 + 3] > 150) {
+            dots.push({
+              x,
+              y,
+              fromX: Math.random() * width,
+              fromY: Math.random() * height,
+              radius: step * .24,
+              line: lines.length > 1 && y > height / 2 ? 1 : 0
+            });
+          }
+        }
+      }
+
+      dots.sort((a, b) => {
+        return a.line - b.line || a.x - b.x || a.y - b.y;
+      });
+    }
+
+    function draw(elapsed, complete = false) {
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = "#fff";
+
+      for (let i = 0; i < dots.length; i++) {
+        const dot = dots[i];
+
+        const delay = i / Math.max(dots.length, 1) *
+          revealDuration;
+
+        const age = complete
+          ? arrivalDuration
+          : elapsed - delay;
+
+        if (age < 0) continue;
+
+        const progress = Math.min(age / arrivalDuration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+
+        const gentle = motion.matches;
+
+        const x = gentle
+          ? dot.x
+          : dot.fromX + (dot.x - dot.fromX) * eased;
+
+        const y = gentle
+          ? dot.y
+          : dot.fromY + (dot.y - dot.fromY) * eased;
+
+        ctx.globalAlpha = Math.min(progress * 4, 1);
+
+        ctx.beginPath();
+        ctx.arc(x, y, dot.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.globalAlpha = 1;
+    }
+
+    function animate(time) {
+      if (startTime === null) startTime = time;
+
+      const elapsed = time - startTime;
+      draw(elapsed);
+
+      if (elapsed < revealDuration + arrivalDuration) {
+        frame = requestAnimationFrame(animate);
+      } else {
+        finished = true;
+        draw(0, true);
+      }
+    }
+
+    function initialize() {
+      cancelAnimationFrame(frame);
+      createDots();
+
+      if (finished) {
+        draw(0, true);
+      } else {
+        frame = requestAnimationFrame(animate);
+      }
+    }
+
+    function applyMotionPreference() {
+      if (motion.matches) {
+        video.pause();
+      } else {
+        video.play().catch(() => {
+          // Otomatik oynatma engellenirse siyah arka plan korunur.
+        });
+      }
+    }
+
+    video.addEventListener("loadeddata", applyMotionPreference);
+    motion.addEventListener("change", applyMotionPreference);
+
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(initialize, 200);
+    });
+
+    initialize();
+    applyMotionPreference();
+  </script>
+</body>
+</html>
