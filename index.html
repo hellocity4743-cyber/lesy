@@ -6,59 +6,61 @@
   <title>Seni Seviyorum</title>
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      min-height: 100vh;
-      min-height: 100svh;
-      overflow: hidden;
       background: #000;
       color: #fff;
       font-family: Arial, sans-serif;
+      overflow: hidden;
     }
 
     main {
       position: relative;
-      display: grid;
-      min-height: 100vh;
-      min-height: 100svh;
-      place-items: center;
+      width: 100%;
+      height: 100vh;
+      height: 100svh;
+      isolation: isolate;
     }
 
     canvas {
       display: block;
       width: 100%;
       height: 100%;
+    }
+
+    .controls {
       position: absolute;
-      inset: 0;
+      top: 66%;
+      left: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
     }
 
     .login {
-      position: absolute;
-      top: 65%;
-      padding: 14px 36px;
-      border: 1px solid rgba(255, 255, 255, .65);
-      border-radius: 999px;
-      background: rgba(255, 255, 255, .05);
+      padding: 15px 35px;
+      border: 1px solid #ffffff80;
+      border-radius: 40px;
       color: #fff;
+      background: #ffffff08;
       text-decoration: none;
-      letter-spacing: 3px;
       font-size: 13px;
-      text-transform: uppercase;
+      letter-spacing: 4px;
       opacity: 0;
       visibility: hidden;
-      transform: translateY(20px);
+      transform: translateY(18px);
       transition:
-        opacity 1s ease,
-        transform 1s ease,
-        background .3s ease,
-        box-shadow .3s ease;
+        opacity 1s,
+        transform 1s,
+        background .3s,
+        box-shadow .3s;
     }
 
-    .login.visible {
+    .login.show {
       opacity: 1;
       visibility: visible;
       transform: translateY(0);
@@ -68,9 +70,25 @@
     .login:focus-visible {
       background: #fff;
       color: #000;
-      box-shadow: 0 0 30px rgba(255, 255, 255, .3);
-      outline: 2px solid #fff;
-      outline-offset: 5px;
+      box-shadow: 0 0 35px #ffffff50;
+    }
+
+    .replay {
+      border: 0;
+      background: none;
+      color: #aaa;
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+      letter-spacing: 2px;
+      padding: 10px;
+    }
+
+    .replay:hover { color: #fff; }
+
+    :focus-visible {
+      outline: 2px solid white;
+      outline-offset: 6px;
     }
 
     .sr-only {
@@ -85,6 +103,7 @@
     @media (prefers-reduced-motion: reduce) {
       .login {
         transition: none;
+        transform: none;
       }
     }
   </style>
@@ -93,36 +112,39 @@
 <body>
   <main>
     <h1 class="sr-only">Seni seviyorum</h1>
-    <canvas id="canvas" aria-hidden="true"></canvas>
-    <a class="login" id="login" href="loagin.htm" inert>
-      Giriş yap
-    </a>
+    <canvas id="scene" aria-hidden="true"></canvas>
+
+    <div class="controls">
+      <a id="login" class="login" href="loagin.htm" inert>
+        GİRİŞ YAP
+      </a>
+      <button id="replay" class="replay" type="button">
+        ANİMASYONU TEKRAR OYNAT
+      </button>
+    </div>
   </main>
 
   <script>
-    const canvas = document.getElementById("canvas");
+    const canvas = document.getElementById("scene");
     const ctx = canvas.getContext("2d");
     const login = document.getElementById("login");
-    const reducedMotion = window.matchMedia(
+    const replay = document.getElementById("replay");
+
+    const motionPreference = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     );
 
+    let width = 0;
+    let height = 0;
     let dots = [];
-    let width;
-    let height;
     let startTime = null;
-    let frame;
-    let finished = false;
+    let animationId = null;
+    let resizeTimer;
 
-    const duration = 6500;
+    const revealDuration = 7500;
+    const travelDuration = 1600;
 
-    function revealButton() {
-      finished = true;
-      login.inert = false;
-      login.classList.add("visible");
-    }
-
-    function createDots() {
+    function makeText() {
       width = window.innerWidth;
       height = window.innerHeight;
 
@@ -139,112 +161,145 @@
         willReadFrequently: true
       });
 
-      const text = "SENİ SEVİYORUM";
-      let fontSize = Math.min(150, width * .13, height * .2);
+      const mobile = width < 650;
+      const lines = mobile
+        ? ["SENİ", "SEVİYORUM"]
+        : ["SENİ SEVİYORUM"];
 
-      pen.font = `900 ${fontSize}px Arial`;
+      let size = Math.min(
+        mobile ? width * .18 : width * .12,
+        height * .14,
+        150
+      );
 
-      const maxWidth = width * .9;
-      if (pen.measureText(text).width > maxWidth) {
-        fontSize *= maxWidth / pen.measureText(text).width;
-      }
+      pen.font = `900 ${size}px Arial, sans-serif`;
 
-      pen.font = `900 ${fontSize}px Arial`;
+      const widest = Math.max(
+        ...lines.map(line => pen.measureText(line).width)
+      );
+
+      size *= Math.min(1, (width * .88) / widest);
+
+      pen.font = `900 ${size}px Arial, sans-serif`;
+      pen.fillStyle = "#fff";
       pen.textAlign = "center";
       pen.textBaseline = "middle";
-      pen.fillStyle = "#fff";
-      pen.fillText(text, width / 2, height * .44);
 
-      const pixels = pen.getImageData(
+      const lineHeight = size * 1.3;
+      const centerY = height * .42;
+
+      lines.forEach((line, index) => {
+        const y = centerY +
+          (index - (lines.length - 1) / 2) * lineHeight;
+
+        pen.fillText(line, width / 2, y);
+      });
+
+      const image = pen.getImageData(
         0, 0, width, height
       ).data;
 
-      const spacing = Math.max(3, Math.round(fontSize / 18));
+      const step = Math.max(4, Math.round(size / 15));
       dots = [];
 
-      // Soldan sağa, her sütunda yukarıdan aşağıya ilerler.
-      for (let x = 0; x < width; x += spacing) {
-        for (let y = 0; y < height; y += spacing) {
-          const alpha = pixels[(y * width + x) * 4 + 3];
-
-          if (alpha > 128) {
+      for (let y = 0; y < height; y += step) {
+        for (let x = 0; x < width; x += step) {
+          if (image[(y * width + x) * 4 + 3] > 150) {
             dots.push({
               x,
               y,
-              radius: spacing * .23
+              fromX: Math.random() * width,
+              fromY: Math.random() * height,
+              radius: step * .25
             });
           }
         }
       }
+
+      // Üst satır önce, ardından her satır soldan sağa oluşur.
+      dots.sort((a, b) => {
+        const lineA = mobile && a.y > centerY ? 1 : 0;
+        const lineB = mobile && b.y > centerY ? 1 : 0;
+        return lineA - lineB || a.x - b.x || a.y - b.y;
+      });
     }
 
-    function draw(progress) {
-      ctx.clearRect(0, 0, width, height);
+    function showLogin() {
+      login.inert = false;
+      login.classList.add("show");
+    }
 
-      const count = Math.floor(dots.length * progress);
+    function paint(elapsed, gentle) {
+      ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = "#fff";
 
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < dots.length; i++) {
         const dot = dots[i];
+        const delay = (i / Math.max(dots.length, 1)) *
+          revealDuration;
+
+        const age = elapsed - delay;
+        if (age < 0) continue;
+
+        const progress = Math.min(age / travelDuration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+
+        // Hareketi azalt tercihinde noktalar yerinde belirir.
+        const x = gentle
+          ? dot.x
+          : dot.fromX + (dot.x - dot.fromX) * eased;
+
+        const y = gentle
+          ? dot.y
+          : dot.fromY + (dot.y - dot.fromY) * eased;
+
+        ctx.globalAlpha = gentle
+          ? Math.min(age / 300, 1)
+          : Math.min(progress * 3, 1);
 
         ctx.beginPath();
-        ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2);
+        ctx.arc(x, y, dot.radius, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // En son eklenen noktalara hafif bir parlama verir.
-      if (progress < 1) {
-        ctx.save();
-        ctx.shadowColor = "#fff";
-        ctx.shadowBlur = 12;
+      ctx.globalAlpha = 1;
+    }
 
-        for (let i = Math.max(0, count - 8); i < count; i++) {
-          const dot = dots[i];
+    function start() {
+      cancelAnimationFrame(animationId);
 
-          ctx.beginPath();
-          ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2);
-          ctx.fill();
+      login.classList.remove("show");
+      login.inert = true;
+      startTime = null;
+
+      makeText();
+
+      const gentle = motionPreference.matches;
+
+      function animate(time) {
+        if (startTime === null) startTime = time;
+
+        const elapsed = time - startTime;
+        paint(elapsed, gentle);
+
+        if (elapsed < revealDuration + travelDuration) {
+          animationId = requestAnimationFrame(animate);
+        } else {
+          showLogin();
         }
-
-        ctx.restore();
       }
+
+      animationId = requestAnimationFrame(animate);
     }
 
-    function animate(time) {
-      if (startTime === null) startTime = time;
+    replay.addEventListener("click", start);
 
-      const progress = reducedMotion.matches
-        ? 1
-        : Math.min((time - startTime) / duration, 1);
-
-      draw(progress);
-
-      if (progress < 1) {
-        frame = requestAnimationFrame(animate);
-      } else {
-        revealButton();
-      }
-    }
-
-    function initialize() {
-      cancelAnimationFrame(frame);
-      createDots();
-
-      if (finished || reducedMotion.matches) {
-        draw(1);
-        revealButton();
-      } else {
-        frame = requestAnimationFrame(animate);
-      }
-    }
-
-    let resizeTimer;
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(initialize, 150);
+      resizeTimer = setTimeout(start, 250);
     });
 
-    initialize();
+    start();
   </script>
 </body>
 </html>
