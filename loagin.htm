@@ -19,18 +19,20 @@
       background: #000;
     }
 
-    #background-video {
+    #video {
       position: fixed;
       inset: 0;
+      display: block;
       width: 100%;
       height: 100%;
       object-fit: cover;
       z-index: 0;
     }
 
-    #dots {
+    #canvas {
       position: fixed;
       inset: 0;
+      display: block;
       width: 100%;
       height: 100%;
       z-index: 1;
@@ -50,30 +52,30 @@
 
 <body>
   <video
-    id="background-video"
-    src="./test.mp4"
+    id="video"
     autoplay
     muted
     loop
     playsinline
     preload="auto"
     aria-hidden="true"
-  ></video>
+  >
+    <source src="./arkaplan.mp4" type="video/mp4">
+  </video>
 
   <h1 class="sr-only">Bizde Böyle Olalım</h1>
-  <canvas id="dots" aria-hidden="true"></canvas>
+  <canvas id="canvas" aria-hidden="true"></canvas>
 
   <script>
-    // VİDEO
-    const video = document.getElementById("background-video");
+    // ARKA PLAN VİDEOSU
+    const video = document.getElementById("video");
+    let playPending = false;
 
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
 
-    let playPending = false;
-
-    async function startVideo() {
+    async function playVideo() {
       if (playPending || !video.paused) return;
 
       playPending = true;
@@ -81,191 +83,162 @@
       try {
         await video.play();
       } catch (error) {
-        console.warn(
-          "Video başlatılamadı:",
-          error.name,
-          error.message
-        );
+        console.warn("Video oynatılamadı:", error);
       } finally {
         playPending = false;
       }
     }
 
-    video.addEventListener("loadeddata", startVideo);
-    video.addEventListener("canplay", startVideo);
+    video.addEventListener("loadeddata", playVideo);
+    video.addEventListener("canplay", playVideo);
 
-    // Otomatik oynatma engellenirse dokunma veya tuşla tekrar dene.
-    document.addEventListener("pointerdown", startVideo);
-    document.addEventListener("keydown", startVideo);
+    // Tarayıcı otomatik oynatmayı engellerse
+    // sayfaya dokununca veya bir tuşa basınca yeniden dene.
+    document.addEventListener("pointerdown", playVideo);
+    document.addEventListener("keydown", playVideo);
 
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) startVideo();
+      if (!document.hidden) playVideo();
     });
 
     video.addEventListener("error", () => {
       console.error(
-        "test.mp4 yüklenemedi veya video biçimi desteklenmiyor.",
+        "arkaplan.mp4 yüklenemedi. Dosya yolunu ve biçimini kontrol et.",
         video.error
       );
     });
 
-    startVideo();
+    playVideo();
 
-    // NOKTALI YAZI
-    const canvas = document.getElementById("dots");
+    // NOKTALI YAZI ANİMASYONU
+    const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
 
-    const reducedMotion = window.matchMedia(
+    const reduceMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     );
 
-    let width = 0;
-    let height = 0;
-    let points = [];
+    let width;
+    let height;
+    let dots = [];
     let animationId;
-    let startTime = null;
-    let completed = false;
+    let startedAt = null;
+    let finished = false;
     let resizeTimer;
 
-    const revealDuration = 6000;
-    const movementDuration = 1300;
+    const revealTime = 6000;
+    const travelTime = 1400;
 
-    function buildText() {
+    function createText() {
       width = window.innerWidth;
       height = window.innerHeight;
 
-      const pixelRatio = Math.min(
-        window.devicePixelRatio || 1,
-        2
-      );
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
 
-      canvas.width = Math.round(width * pixelRatio);
-      canvas.height = Math.round(height * pixelRatio);
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
 
-      ctx.setTransform(
-        pixelRatio, 0,
-        0, pixelRatio,
-        0, 0
-      );
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 
       const mask = document.createElement("canvas");
       mask.width = width;
       mask.height = height;
 
-      const maskCtx = mask.getContext("2d", {
+      const pen = mask.getContext("2d", {
         willReadFrequently: true
       });
 
       const mobile = width < 650;
-
       const lines = mobile
         ? ["Bizde Böyle", "Olalım"]
         : ["Bizde Böyle Olalım"];
 
-      let fontSize = Math.min(
+      let size = Math.min(
         mobile ? width * 0.15 : width * 0.1,
-        height * 0.14,
+        height * 0.13,
         140
       );
 
-      maskCtx.font = `bold ${fontSize}px Arial`;
+      pen.font = `bold ${size}px Arial, sans-serif`;
 
-      const textWidth = Math.max(
-        ...lines.map(line => maskCtx.measureText(line).width)
+      const widestLine = Math.max(
+        ...lines.map(line => pen.measureText(line).width)
       );
 
-      fontSize *= Math.min(1, (width * 0.88) / textWidth);
+      size *= Math.min(1, (width * 0.88) / widestLine);
 
-      maskCtx.font = `bold ${fontSize}px Arial`;
-      maskCtx.textAlign = "center";
-      maskCtx.textBaseline = "middle";
-      maskCtx.fillStyle = "#fff";
+      pen.font = `bold ${size}px Arial, sans-serif`;
+      pen.fillStyle = "#fff";
+      pen.textAlign = "center";
+      pen.textBaseline = "middle";
 
-      const lineHeight = fontSize * 1.4;
+      const lineHeight = size * 1.4;
 
       lines.forEach((line, index) => {
         const y = height / 2 +
           (index - (lines.length - 1) / 2) * lineHeight;
 
-        maskCtx.fillText(line, width / 2, y);
+        pen.fillText(line, width / 2, y);
       });
 
-      const pixels = maskCtx.getImageData(
+      const pixels = pen.getImageData(
         0, 0, width, height
       ).data;
 
-      const spacing = Math.max(
-        3,
-        Math.round(fontSize / 17)
-      );
-
-      points = [];
+      const spacing = Math.max(3, Math.round(size / 17));
+      dots = [];
 
       for (let y = 0; y < height; y += spacing) {
         for (let x = 0; x < width; x += spacing) {
           if (pixels[(y * width + x) * 4 + 3] > 150) {
-            points.push({
+            dots.push({
               x,
               y,
-              originX: Math.random() * width,
-              originY: Math.random() * height,
-              radius: spacing * 0.26,
+              fromX: Math.random() * width,
+              fromY: Math.random() * height,
+              radius: spacing * 0.25,
               line: mobile && y > height / 2 ? 1 : 0
             });
           }
         }
       }
 
-      points.sort((a, b) => {
+      dots.sort((a, b) => {
         return a.line - b.line || a.x - b.x || a.y - b.y;
       });
     }
 
-    function render(elapsed, finalFrame = false) {
+    function draw(elapsed, complete = false) {
       ctx.clearRect(0, 0, width, height);
-
       ctx.fillStyle = "#fff";
-      ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
+      ctx.shadowColor = "#000";
       ctx.shadowBlur = 5;
 
-      for (let i = 0; i < points.length; i++) {
-        const point = points[i];
+      for (let i = 0; i < dots.length; i++) {
+        const dot = dots[i];
 
-        const delay = (
-          i / Math.max(points.length - 1, 1)
-        ) * revealDuration;
+        const delay =
+          (i / Math.max(dots.length - 1, 1)) * revealTime;
 
-        const age = finalFrame
-          ? movementDuration
-          : elapsed - delay;
+        const age = complete ? travelTime : elapsed - delay;
 
         if (age < 0) continue;
 
-        const progress = Math.min(
-          age / movementDuration,
-          1
-        );
-
+        const progress = Math.min(age / travelTime, 1);
         const ease = 1 - Math.pow(1 - progress, 3);
 
-        const x = reducedMotion.matches
-          ? point.x
-          : point.originX + (point.x - point.originX) * ease;
+        const x = reduceMotion.matches
+          ? dot.x
+          : dot.fromX + (dot.x - dot.fromX) * ease;
 
-        const y = reducedMotion.matches
-          ? point.y
-          : point.originY + (point.y - point.originY) * ease;
+        const y = reduceMotion.matches
+          ? dot.y
+          : dot.fromY + (dot.y - dot.fromY) * ease;
 
         ctx.globalAlpha = Math.min(progress * 4, 1);
 
         ctx.beginPath();
-        ctx.arc(
-          x,
-          y,
-          point.radius,
-          0,
-          Math.PI * 2
-        );
+        ctx.arc(x, y, dot.radius, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -273,27 +246,26 @@
       ctx.shadowBlur = 0;
     }
 
-    function animate(timestamp) {
-      if (startTime === null) startTime = timestamp;
+    function animate(time) {
+      if (startedAt === null) startedAt = time;
 
-      const elapsed = timestamp - startTime;
+      const elapsed = time - startedAt;
+      draw(elapsed);
 
-      render(elapsed);
-
-      if (elapsed < revealDuration + movementDuration) {
+      if (elapsed < revealTime + travelTime) {
         animationId = requestAnimationFrame(animate);
       } else {
-        completed = true;
-        render(0, true);
+        finished = true;
+        draw(0, true);
       }
     }
 
     function initialize() {
       cancelAnimationFrame(animationId);
-      buildText();
+      createText();
 
-      if (completed) {
-        render(0, true);
+      if (finished) {
+        draw(0, true);
       } else {
         animationId = requestAnimationFrame(animate);
       }
